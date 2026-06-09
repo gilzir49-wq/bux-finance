@@ -1,7 +1,7 @@
 // BUX כספים service worker — offline support.
 // The whole app runs locally (data in LocalStorage), so once the shell is
 // cached it works fully offline.
-const CACHE = 'bux-finance-v1';
+const CACHE = 'bux-finance-v3';
 const SHELL = [
   './',
   './index.html',
@@ -36,19 +36,21 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  // Navigations: NETWORK-FIRST so a new deploy shows on the next refresh when
+  // online; fall back to cache only when offline.
   if (req.mode === 'navigate') {
     event.respondWith(
-      caches.match(req).then(
-        (cached) =>
-          cached ||
-          fetch(req)
-            .then((res) => {
-              const copy = res.clone();
-              caches.open(CACHE).then((c) => c.put(req, copy));
-              return res;
-            })
-            .catch(() => caches.match('./index.html').then((r) => r || caches.match('./'))),
-      ),
+      fetch(req)
+        .then((res) => {
+          const copy = res.clone();
+          caches.open(CACHE).then((c) => c.put(req, copy));
+          return res;
+        })
+        .catch(() =>
+          caches
+            .match(req)
+            .then((r) => r || caches.match('./index.html').then((x) => x || caches.match('./'))),
+        ),
     );
     return;
   }
