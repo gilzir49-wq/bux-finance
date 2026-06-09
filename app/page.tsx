@@ -32,6 +32,7 @@ import { buildMonthShareText, buildAppShareText, shareText } from '@/lib/share';
 import { downloadCsv } from '@/lib/export';
 import CloudGate from '@/components/CloudGate';
 import AssetsView from '@/components/AssetsView';
+import TrendView from '@/components/TrendView';
 import { withAssets } from '@/lib/assets';
 import {
   getCode,
@@ -51,7 +52,7 @@ export default function Page() {
   const [data, setData] = useState<AppData | null>(null);
   const [month, setMonth] = useState<string>('2026-05');
   const [tab, setTab] = useState<Scope>('business');
-  const [view, setView] = useState<'business' | 'home' | 'assets'>('business');
+  const [view, setView] = useState<'business' | 'home' | 'assets' | 'trend'>('business');
   const [addOpen, setAddOpen] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
   const [toast, setToast] = useState('');
@@ -313,11 +314,11 @@ export default function Page() {
         </div>
       )}
 
-      {/* view selector: business / home / assets */}
-      <div className="mb-4 grid grid-cols-3 gap-2 no-print">
+      {/* view selector: business / home / assets / trend */}
+      <div className="mb-4 grid grid-cols-4 gap-1.5 no-print">
         <button
           onClick={() => { setView('business'); setTab('business'); }}
-          className={`press rounded-2xl py-3 text-center text-[14px] font-extrabold ${
+          className={`press rounded-2xl py-2.5 text-center text-[13px] font-extrabold ${
             view === 'business' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
           }`}
         >
@@ -325,7 +326,7 @@ export default function Page() {
         </button>
         <button
           onClick={() => { setView('home'); setTab('home'); }}
-          className={`press rounded-2xl py-3 text-center text-[14px] font-extrabold ${
+          className={`press rounded-2xl py-2.5 text-center text-[13px] font-extrabold ${
             view === 'home' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
           }`}
         >
@@ -333,16 +334,26 @@ export default function Page() {
         </button>
         <button
           onClick={() => setView('assets')}
-          className={`press rounded-2xl py-3 text-center text-[14px] font-extrabold ${
+          className={`press rounded-2xl py-2.5 text-center text-[13px] font-extrabold ${
             view === 'assets' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
           }`}
         >
           💎 נכסים
         </button>
+        <button
+          onClick={() => setView('trend')}
+          className={`press rounded-2xl py-2.5 text-center text-[13px] font-extrabold ${
+            view === 'trend' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
+          }`}
+        >
+          📈 מגמה
+        </button>
       </div>
 
       {view === 'assets' ? (
         <AssetsView assets={data.assets || []} />
+      ) : view === 'trend' ? (
+        <TrendView />
       ) : (
        <>
       {/* month picker */}
