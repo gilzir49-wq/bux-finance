@@ -30,8 +30,20 @@ import {
 } from '@/components/Icons';
 import { buildMonthShareText, buildAppShareText, shareText } from '@/lib/share';
 import { downloadCsv } from '@/lib/export';
+import CloudGate from '@/components/CloudGate';
+import {
+  getCode,
+  setCode as cloudSetCode,
+  clearCode,
+  isCloudSkipped,
+  skipCloud,
+  cloudPull,
+  cloudPush,
+  cloudPushDebounced,
+} from '@/lib/cloud';
 
 const basePath = process.env.NEXT_PUBLIC_BASE_PATH || '';
+type SyncState = 'syncing' | 'synced' | 'offline' | 'local';
 
 export default function Page() {
   const [data, setData] = useState<AppData | null>(null);
@@ -42,21 +54,93 @@ export default function Page() {
   const [showTx, setShowTx] = useState(false);
   const [toast, setToast] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
+  // cloud sync
+  const [gate, setGate] = useState<'loading' | 'gate' | 'app'>('loading');
+  const [code, setCodeState] = useState<string | null>(null);
+  const [sync, setSync] = useState<SyncState>('local');
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const codeRef = useRef<string | null>(null);
+  const lastSyncRef = useRef<number>(0);
+
+  function pickMonth(d: AppData) {
+    const im = [...new Set(d.income.map((i) => i.month))].sort().reverse();
+    setMonth(im[0] || availableMonths(d)[0] || toMonth(new Date()));
+  }
 
   useEffect(() => {
-    const d = loadData();
-    setData(d);
-    // Open on the most recent month that actually has income (the "main" month);
-    // fall back to the newest month with any data, else the current month.
-    const incomeMonths = [...new Set(d.income.map((i) => i.month))].sort().reverse();
-    const months = availableMonths(d);
-    setMonth(incomeMonths[0] || months[0] || toMonth(new Date()));
+    const local = loadData();
+    setData(local);
+    pickMonth(local);
+    const c = getCode();
+    if (c) {
+      connect(c, local);
+    } else if (isCloudSkipped()) {
+      setSync('local');
+      setGate('app');
+    } else {
+      setGate('gate');
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Connect a code: adopt the cloud book if it exists, else push local up.
+  async function connect(c: string, localData: AppData) {
+    cloudSetCode(c);
+    codeRef.current = c;
+    setCodeState(c);
+    setSync('syncing');
+    setGate('app');
+    const doc = await cloudPull(c);
+    if (doc && doc.data && Array.isArray(doc.data.expenses)) {
+      setData(doc.data);
+      saveData(doc.data);
+      pickMonth(doc.data);
+      lastSyncRef.current = doc.updatedAt || Date.now();
+    } else {
+      const t = await cloudPush(c, localData);
+      lastSyncRef.current = t;
+    }
+    setSync('synced');
+  }
+
+  // Poll the cloud so a push from another device (or from me via REST) shows up.
+  useEffect(() => {
+    if (gate !== 'app' || !codeRef.current) return;
+    let alive = true;
+    async function poll() {
+      const c = codeRef.current;
+      if (!c) return;
+      const doc = await cloudPull(c);
+      if (alive && doc && doc.updatedAt && doc.updatedAt > lastSyncRef.current) {
+        setData(doc.data);
+        saveData(doc.data);
+        lastSyncRef.current = doc.updatedAt;
+        setSync('synced');
+        notify('עודכן מהענן ☁️');
+      }
+    }
+    const id = window.setInterval(poll, 20000);
+    const onFocus = () => poll();
+    window.addEventListener('focus', onFocus);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gate]);
+
   function update(next: AppData) {
-    // first real edit clears the demo flag
     setData(next);
     saveData(next);
+    const c = codeRef.current;
+    if (c) {
+      setSync('syncing');
+      cloudPushDebounced(c, next).then((t) => {
+        lastSyncRef.current = t;
+        setSync('synced');
+      });
+    }
   }
   function notify(msg: string) {
     setToast(msg);
@@ -87,16 +171,16 @@ export default function Page() {
     notify('נמחק');
   }
   function doReset() {
-    if (!confirm('לאפס הכל ולהתחיל מאפס? פעולה זו תמחק את כל הנתונים שבמכשיר.')) return;
+    if (!confirm('לאפס הכל ולהתחיל מאפס? פעולה זו תמחק את כל הנתונים (וגם בענן אם מחובר).')) return;
     const d = resetData();
-    setData(d);
+    update(d);
     setMonth(toMonth(new Date()));
     notify('התחלת מאפס');
   }
   function doLoadReal() {
     if (!confirm('לטעון מחדש את נתוני מאי–יוני 2026? פעולה זו תחליף את הנתונים הנוכחיים.')) return;
     const d = loadRealData();
-    setData(d);
+    update(d);
     setMonth('2026-05');
     notify('הנתונים נטענו');
   }
@@ -107,7 +191,7 @@ export default function Page() {
     reader.onload = () => {
       const d = importBackup(String(reader.result));
       if (d) {
-        setData(d);
+        update(d);
         const im = [...new Set(d.income.map((x) => x.month))].sort().reverse();
         setMonth(im[0] || month);
         notify('הגיבוי שוחזר');
@@ -117,6 +201,28 @@ export default function Page() {
     };
     reader.readAsText(file);
     e.target.value = '';
+  }
+  // cloud gate / settings
+  function gateConnect(c: string) {
+    connect(c, data || loadData());
+  }
+  function gateSkip() {
+    skipCloud();
+    setSync('local');
+    setGate('app');
+  }
+  function disconnectCloud() {
+    if (!confirm('להתנתק מהענן? הנתונים יישארו במכשיר זה, אך לא יסתנכרנו יותר.')) return;
+    clearCode();
+    codeRef.current = null;
+    setCodeState(null);
+    setSync('local');
+    setSettingsOpen(false);
+    notify('נותקת מהענן');
+  }
+  function changeCode() {
+    setSettingsOpen(false);
+    setGate('gate');
   }
 
   const report = useMemo(() => (data ? computeMonth(data, month) : null), [data, month]);
@@ -128,7 +234,11 @@ export default function Page() {
     [data, month],
   );
 
-  if (!data || !report) {
+  if (gate === 'gate') {
+    return <CloudGate onConnect={gateConnect} onSkip={gateSkip} busy={sync === 'syncing'} />;
+  }
+
+  if (gate === 'loading' || !data || !report) {
     return (
       <main className="flex min-h-[100dvh] items-center justify-center">
         <div className="animate-pulse text-bux-green/40">טוען…</div>
@@ -149,13 +259,33 @@ export default function Page() {
           alt="CrossFit BUX"
           className="h-9 w-auto"
         />
-        <button
-          onClick={() => shareApp()}
-          className="press rounded-full bg-white p-2.5 text-bux-green shadow-card no-print"
-          aria-label="שתף"
-        >
-          <Share width={18} height={18} />
-        </button>
+        <div className="flex items-center gap-2 no-print">
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className="press flex items-center gap-1.5 rounded-full bg-white px-3 py-2 text-[11px] font-bold shadow-card"
+            aria-label="סנכרון"
+          >
+            <span
+              className={`h-2 w-2 rounded-full ${
+                sync === 'synced'
+                  ? 'bg-pos'
+                  : sync === 'syncing'
+                  ? 'animate-pulse bg-bux-yellow-dark'
+                  : 'bg-bux-green-dark/30'
+              }`}
+            />
+            <span className="text-bux-green-dark/70">
+              {code ? (sync === 'syncing' ? 'מסנכרן…' : 'ענן') : 'מקומי'}
+            </span>
+          </button>
+          <button
+            onClick={() => shareApp()}
+            className="press rounded-full bg-white p-2.5 text-bux-green shadow-card"
+            aria-label="שתף"
+          >
+            <Share width={18} height={18} />
+          </button>
+        </div>
       </header>
 
       <div className="mb-3 text-center">
@@ -349,7 +479,7 @@ export default function Page() {
       </div>
 
       <footer className="mt-6 text-center text-[11px] text-bux-green-dark/35">
-        BUX כספים · הנתונים נשמרים במכשיר שלך בלבד · 🦌 Let’s Go BUX
+        BUX כספים · {code ? 'מסונכרן בענן הפרטי שלך' : 'נשמר במכשיר שלך בלבד'} · 🦌 Let’s Go BUX
       </footer>
 
       {/* floating add button */}
@@ -374,6 +504,57 @@ export default function Page() {
         onAdd={addBank}
         defaultDate={`${month}-20`}
       />
+
+      {settingsOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center no-print">
+          <div className="absolute inset-0 bg-bux-green-dark/45 backdrop-blur-sm" onClick={() => setSettingsOpen(false)} />
+          <div className="relative z-10 w-full max-w-sm rounded-t-3xl bg-bux-cream p-5 shadow-2xl sm:rounded-3xl animate-fade-up">
+            <h2 className="mb-1 text-lg font-extrabold text-bux-green-dark">סנכרון בענן</h2>
+            {code ? (
+              <>
+                <p className="text-[13px] text-bux-green-dark/65">
+                  מחובר. הקוד האישי שלך (הזן אותו באותו אופן בכל מכשיר):
+                </p>
+                <div className="mt-2 flex items-center justify-between gap-2 rounded-2xl bg-white px-4 py-3 hairline">
+                  <code className="nums text-lg font-bold text-bux-green-dark">{code}</code>
+                  <button
+                    onClick={() => { navigator.clipboard?.writeText(code); notify('הקוד הועתק'); }}
+                    className="press rounded-lg bg-bux-green/8 px-3 py-1.5 text-[12px] font-bold text-bux-green"
+                  >
+                    העתק
+                  </button>
+                </div>
+                <p className="mt-2 text-[11px] leading-snug text-bux-green-dark/45">
+                  כל שינוי נשמר אוטומטית בענן הפרטי שלך ומופיע בכל המכשירים עם אותו קוד.
+                </p>
+                <div className="mt-4 grid grid-cols-2 gap-2">
+                  <button onClick={changeCode} className="press rounded-2xl bg-white py-3 text-[13px] font-bold text-bux-green-dark hairline">
+                    החלף קוד
+                  </button>
+                  <button onClick={disconnectCloud} className="press rounded-2xl bg-white py-3 text-[13px] font-bold text-neg hairline">
+                    התנתק מהענן
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-[13px] text-bux-green-dark/65">
+                  כרגע הנתונים נשמרים רק במכשיר הזה. חבר קוד אישי כדי לסנכרן בין כל המכשירים.
+                </p>
+                <button
+                  onClick={() => { setSettingsOpen(false); setGate('gate'); }}
+                  className="press mt-4 w-full rounded-2xl bg-bux-green py-3.5 text-[15px] font-extrabold text-white shadow-btn-green"
+                >
+                  חבר לענן
+                </button>
+              </>
+            )}
+            <button onClick={() => setSettingsOpen(false)} className="press mt-3 w-full text-center text-[13px] text-bux-green-dark/45">
+              סגור
+            </button>
+          </div>
+        </div>
+      )}
 
       {toast && (
         <div className="fixed bottom-24 left-1/2 z-50 -translate-x-1/2 rounded-full bg-bux-green-dark px-5 py-2.5 text-[13px] font-bold text-white shadow-2xl animate-pop no-print">
