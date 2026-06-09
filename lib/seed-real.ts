@@ -19,6 +19,7 @@ import {
   Scope,
 } from './types';
 import { vatFromGross } from './finance';
+import { buildAssets } from './assets';
 
 let n = 0;
 const id = (p: string) => `${p}_${(n += 1)}`;
@@ -219,6 +220,7 @@ export function buildRealData(): AppData {
     income: incomeMay,
     expenses: [...bizMay, ...homeMay, ...bizJune, ...homeJune],
     banks,
+    assets: buildAssets(),
     isDemo: false,
   };
 }

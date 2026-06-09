@@ -6,6 +6,7 @@ import { AppData, Expense, Income, BankSnapshot, ExpenseCategory } from './types
 import { vatFromGross } from './finance';
 import { EXPENSE_CATEGORIES } from './categories';
 import { buildRealData } from './seed-real';
+import { withAssets } from './assets';
 
 // v2 = switch first-load seed from demo to Gal's real May–June 2026 data.
 const KEY = 'bux_finance_v2';
@@ -31,12 +32,13 @@ export function loadData(): AppData {
       return seeded;
     }
     const parsed = JSON.parse(raw) as AppData;
-    return {
+    return withAssets({
       expenses: parsed.expenses || [],
       income: parsed.income || [],
       banks: parsed.banks || [],
+      assets: parsed.assets, // undefined → withAssets injects the portfolio
       isDemo: !!parsed.isDemo,
-    };
+    } as AppData);
   } catch {
     return emptyData();
   }
@@ -48,7 +50,7 @@ export function saveData(data: AppData) {
 }
 
 function emptyData(): AppData {
-  return { expenses: [], income: [], banks: [], isDemo: false };
+  return { expenses: [], income: [], banks: [], assets: [], isDemo: false };
 }
 
 // Start fresh — wipe everything.
@@ -83,12 +85,13 @@ export function importBackup(json: string): AppData | null {
   try {
     const parsed = JSON.parse(json) as AppData;
     if (!Array.isArray(parsed.expenses) || !Array.isArray(parsed.income)) return null;
-    const data: AppData = {
+    const data: AppData = withAssets({
       expenses: parsed.expenses,
       income: parsed.income,
       banks: parsed.banks || [],
+      assets: parsed.assets,
       isDemo: false,
-    };
+    } as AppData);
     saveData(data);
     return data;
   } catch {
@@ -234,5 +237,5 @@ function seedDemo(): AppData {
     makeBank({ account: 'personal2', balance: -1800, date: `${M}-20`, notes: 'מינוס בעו״ש' }),
   ];
 
-  return { expenses, income, banks, isDemo: true };
+  return { expenses, income, banks, assets: [], isDemo: true };
 }

@@ -118,9 +118,34 @@ export interface BankSnapshot {
   createdAt: number;
 }
 
+// ── Assets / net worth (savings, pension, study funds) — the "💎 הון פרטי" ──
+// A current snapshot of accumulated wealth, separate from monthly cash flow.
+export type AssetType =
+  | 'pension' // קרן פנסיה
+  | 'provident' // קופת גמל
+  | 'study' // קרן השתלמות
+  | 'investment' // גמל להשקעה / השקעות
+  | 'risk'; // ביטוח / סיכון טהור
+
+export interface AssetAccount {
+  id: string;
+  type: AssetType;
+  company: string; // הפניקס / אלטשולר שחם ...
+  policy: string; // מספר פוליסה
+  balance: number; // ₪ יתרת חיסכון נוכחית
+  active: boolean; // פעיל / לא פעיל (מוקפא)
+  source: string; // עצמאי / שם מעסיק
+  yearDeposit: number; // הופקד השנה (₪)
+  hasLoan: boolean; // נלקחה הלוואה כנגד
+  notes: string;
+  asOf: string; // YYYY-MM-DD נכונות
+  createdAt: number;
+}
+
 export interface AppData {
   expenses: Expense[];
   income: Income[];
   banks: BankSnapshot[];
+  assets: AssetAccount[];
   isDemo: boolean; // true עד שהמשתמש מתחיל מאפס / מזין נתון ראשון
 }

@@ -31,6 +31,8 @@ import {
 import { buildMonthShareText, buildAppShareText, shareText } from '@/lib/share';
 import { downloadCsv } from '@/lib/export';
 import CloudGate from '@/components/CloudGate';
+import AssetsView from '@/components/AssetsView';
+import { withAssets } from '@/lib/assets';
 import {
   getCode,
   setCode as cloudSetCode,
@@ -49,6 +51,7 @@ export default function Page() {
   const [data, setData] = useState<AppData | null>(null);
   const [month, setMonth] = useState<string>('2026-05');
   const [tab, setTab] = useState<Scope>('business');
+  const [view, setView] = useState<'business' | 'home' | 'assets'>('business');
   const [addOpen, setAddOpen] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
   const [showTx, setShowTx] = useState(false);
@@ -92,9 +95,10 @@ export default function Page() {
     setGate('app');
     const doc = await cloudPull(c);
     if (doc && doc.data && Array.isArray(doc.data.expenses)) {
-      setData(doc.data);
-      saveData(doc.data);
-      pickMonth(doc.data);
+      const nd = withAssets(doc.data);
+      setData(nd);
+      saveData(nd);
+      pickMonth(nd);
       lastSyncRef.current = doc.updatedAt || Date.now();
     } else {
       const t = await cloudPush(c, localData);
@@ -112,8 +116,9 @@ export default function Page() {
       if (!c) return;
       const doc = await cloudPull(c);
       if (alive && doc && doc.updatedAt && doc.updatedAt > lastSyncRef.current) {
-        setData(doc.data);
-        saveData(doc.data);
+        const nd = withAssets(doc.data);
+        setData(nd);
+        saveData(nd);
         lastSyncRef.current = doc.updatedAt;
         setSync('synced');
         notify('עודכן מהענן ☁️');
@@ -305,6 +310,38 @@ export default function Page() {
         </div>
       )}
 
+      {/* view selector: business / home / assets */}
+      <div className="mb-4 grid grid-cols-3 gap-2 no-print">
+        <button
+          onClick={() => { setView('business'); setTab('business'); }}
+          className={`press rounded-2xl py-3 text-center text-[14px] font-extrabold ${
+            view === 'business' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
+          }`}
+        >
+          🏢 עסק
+        </button>
+        <button
+          onClick={() => { setView('home'); setTab('home'); }}
+          className={`press rounded-2xl py-3 text-center text-[14px] font-extrabold ${
+            view === 'home' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
+          }`}
+        >
+          🏠 בית
+        </button>
+        <button
+          onClick={() => setView('assets')}
+          className={`press rounded-2xl py-3 text-center text-[14px] font-extrabold ${
+            view === 'assets' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
+          }`}
+        >
+          💎 נכסים
+        </button>
+      </div>
+
+      {view === 'assets' ? (
+        <AssetsView assets={data.assets || []} />
+      ) : (
+       <>
       {/* month picker */}
       <div className="mb-3 flex items-center justify-between rounded-2xl bg-white p-2 shadow-card hairline">
         <button
@@ -344,26 +381,6 @@ export default function Page() {
           ))}
         </div>
       )}
-
-      {/* business / home tabs */}
-      <div className="mb-4 grid grid-cols-2 gap-2 no-print">
-        <button
-          onClick={() => setTab('business')}
-          className={`press rounded-2xl py-3 text-center text-[15px] font-extrabold ${
-            tab === 'business' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
-          }`}
-        >
-          🏢 עסק
-        </button>
-        <button
-          onClick={() => setTab('home')}
-          className={`press rounded-2xl py-3 text-center text-[15px] font-extrabold ${
-            tab === 'home' ? 'bg-bux-green text-white shadow-btn-green' : 'bg-white text-bux-green-dark hairline'
-          }`}
-        >
-          🏠 בית
-        </button>
-      </div>
 
       {/* alerts */}
       {alertCount > 0 && (
@@ -446,6 +463,8 @@ export default function Page() {
           </button>
         )}
       </Card>
+       </>
+      )}
 
       {/* export / share / reset */}
       <div className="mt-4 grid grid-cols-2 gap-2 no-print">
