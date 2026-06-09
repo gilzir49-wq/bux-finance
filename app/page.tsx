@@ -95,11 +95,15 @@ export default function Page() {
     setGate('app');
     const doc = await cloudPull(c);
     if (doc && doc.data && Array.isArray(doc.data.expenses)) {
+      const injected = !Array.isArray(doc.data.assets);
       const nd = withAssets(doc.data);
       setData(nd);
       saveData(nd);
       pickMonth(nd);
       lastSyncRef.current = doc.updatedAt || Date.now();
+      // If we just back-filled the portfolio into an older cloud book, push it
+      // up so every device gets the assets (not only after the next edit).
+      if (injected) lastSyncRef.current = await cloudPush(c, nd);
     } else {
       const t = await cloudPush(c, localData);
       lastSyncRef.current = t;
