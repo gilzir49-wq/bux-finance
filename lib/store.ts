@@ -5,8 +5,10 @@
 import { AppData, Expense, Income, BankSnapshot, ExpenseCategory } from './types';
 import { vatFromGross } from './finance';
 import { EXPENSE_CATEGORIES } from './categories';
+import { buildRealData } from './seed-real';
 
-const KEY = 'bux_finance_v1';
+// v2 = switch first-load seed from demo to Gal's real May–June 2026 data.
+const KEY = 'bux_finance_v2';
 
 function isBrowser() {
   return typeof window !== 'undefined' && !!window.localStorage;
@@ -24,7 +26,7 @@ export function loadData(): AppData {
   try {
     const raw = window.localStorage.getItem(KEY);
     if (!raw) {
-      const seeded = seedDemo();
+      const seeded = buildRealData();
       window.localStorage.setItem(KEY, JSON.stringify(seeded));
       return seeded;
     }
@@ -49,11 +51,49 @@ function emptyData(): AppData {
   return { expenses: [], income: [], banks: [], isDemo: false };
 }
 
-// Start fresh — wipe demo / everything.
+// Start fresh — wipe everything.
 export function resetData(): AppData {
   const d = emptyData();
   saveData(d);
   return d;
+}
+
+// Re-load Gal's real May–June 2026 dataset (overwrites current data).
+export function loadRealData(): AppData {
+  const d = buildRealData();
+  saveData(d);
+  return d;
+}
+
+// ── JSON backup (download / restore) ──
+export function exportBackup(data: AppData) {
+  if (typeof window === 'undefined') return;
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `BUX-כספים-גיבוי.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+export function importBackup(json: string): AppData | null {
+  try {
+    const parsed = JSON.parse(json) as AppData;
+    if (!Array.isArray(parsed.expenses) || !Array.isArray(parsed.income)) return null;
+    const data: AppData = {
+      expenses: parsed.expenses,
+      income: parsed.income,
+      banks: parsed.banks || [],
+      isDemo: false,
+    };
+    saveData(data);
+    return data;
+  } catch {
+    return null;
+  }
 }
 
 // Build an Expense with VAT auto-computed (spec §5.1 + §4 defaults).

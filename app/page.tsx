@@ -1,8 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppData, Scope, Expense, Income, BankSnapshot } from '@/lib/types';
-import { loadData, saveData, resetData } from '@/lib/store';
+import { loadData, saveData, resetData, loadRealData, exportBackup, importBackup } from '@/lib/store';
 import {
   computeMonth,
   availableMonths,
@@ -41,12 +41,16 @@ export default function Page() {
   const [bankOpen, setBankOpen] = useState(false);
   const [showTx, setShowTx] = useState(false);
   const [toast, setToast] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const d = loadData();
     setData(d);
+    // Open on the most recent month that actually has income (the "main" month);
+    // fall back to the newest month with any data, else the current month.
+    const incomeMonths = [...new Set(d.income.map((i) => i.month))].sort().reverse();
     const months = availableMonths(d);
-    setMonth(months[0] || toMonth(new Date()));
+    setMonth(incomeMonths[0] || months[0] || toMonth(new Date()));
   }, []);
 
   function update(next: AppData) {
@@ -88,6 +92,31 @@ export default function Page() {
     setData(d);
     setMonth(toMonth(new Date()));
     notify('התחלת מאפס');
+  }
+  function doLoadReal() {
+    if (!confirm('לטעון מחדש את נתוני מאי–יוני 2026? פעולה זו תחליף את הנתונים הנוכחיים.')) return;
+    const d = loadRealData();
+    setData(d);
+    setMonth('2026-05');
+    notify('הנתונים נטענו');
+  }
+  function doImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const d = importBackup(String(reader.result));
+      if (d) {
+        setData(d);
+        const im = [...new Set(d.income.map((x) => x.month))].sort().reverse();
+        setMonth(im[0] || month);
+        notify('הגיבוי שוחזר');
+      } else {
+        notify('קובץ לא תקין');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   }
 
   const report = useMemo(() => (data ? computeMonth(data, month) : null), [data, month]);
@@ -303,9 +332,21 @@ export default function Page() {
           <Share width={16} height={16} /> שתף סיכום
         </button>
       </div>
-      <button onClick={doReset} className="press mx-auto mt-3 flex items-center gap-1.5 text-[12px] text-bux-green-dark/40 no-print">
-        <Refresh width={14} height={14} /> אפס נתונים
-      </button>
+      <div className="mt-3 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-[12px] no-print">
+        <button onClick={() => { exportBackup(data); notify('גיבוי יורד'); }} className="press flex items-center gap-1.5 text-bux-green-dark/55">
+          <Download width={14} height={14} /> גיבוי לקובץ
+        </button>
+        <button onClick={() => fileRef.current?.click()} className="press flex items-center gap-1.5 text-bux-green-dark/55">
+          שחזור מגיבוי
+        </button>
+        <button onClick={doLoadReal} className="press flex items-center gap-1.5 text-bux-green-dark/55">
+          <Refresh width={14} height={14} /> טען מאי–יוני
+        </button>
+        <button onClick={doReset} className="press flex items-center gap-1.5 text-bux-green-dark/40">
+          אפס נתונים
+        </button>
+        <input ref={fileRef} type="file" accept="application/json,.json" onChange={doImport} className="hidden" />
+      </div>
 
       <footer className="mt-6 text-center text-[11px] text-bux-green-dark/35">
         BUX כספים · הנתונים נשמרים במכשיר שלך בלבד · 🦌 Let’s Go BUX
