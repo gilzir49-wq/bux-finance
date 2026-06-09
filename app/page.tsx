@@ -14,7 +14,7 @@ import { monthLabel, shiftMonth, shekel, pct, toMonth, monthShort } from '@/lib/
 import { BANK_LABEL } from '@/lib/categories';
 import { Money, Row, Card, Pill } from '@/components/ui';
 import Donut from '@/components/Donut';
-import TxList from '@/components/TxList';
+import Ledger from '@/components/Ledger';
 import AddSheet from '@/components/AddSheet';
 import BankSheet from '@/components/BankSheet';
 import {
@@ -54,7 +54,6 @@ export default function Page() {
   const [view, setView] = useState<'business' | 'home' | 'assets'>('business');
   const [addOpen, setAddOpen] = useState(false);
   const [bankOpen, setBankOpen] = useState(false);
-  const [showTx, setShowTx] = useState(false);
   const [toast, setToast] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
   // cloud sync
@@ -452,20 +451,14 @@ export default function Page() {
         )}
       </Card>
 
-      {/* transactions */}
-      <Card className="mt-4" title={`תנועות — ${tab === 'business' ? 'עסק' : 'בית'}`} >
-        {showTx ? (
-          <>
-            <TxList expenses={data.expenses.filter((e)=>e.month===month)} income={data.income.filter((i)=>i.month===month)} scope={tab} onDelete={del} />
-            <button onClick={() => setShowTx(false)} className="press mt-3 w-full rounded-xl bg-bux-green/8 py-2 text-[13px] font-bold text-bux-green no-print">
-              הסתר תנועות
-            </button>
-          </>
-        ) : (
-          <button onClick={() => setShowTx(true)} className="press w-full rounded-xl bg-bux-green/8 py-2.5 text-[13px] font-bold text-bux-green no-print">
-            הצג את כל התנועות של החודש
-          </button>
-        )}
+      {/* transactions — interactive ledger */}
+      <Card className="mt-4" title={`תנועות — ${tab === 'business' ? 'עסק' : 'בית'}`}>
+        <Ledger
+          expenses={data.expenses.filter((e) => e.month === month)}
+          income={data.income.filter((i) => i.month === month)}
+          scope={tab}
+          onDelete={del}
+        />
       </Card>
        </>
       )}
