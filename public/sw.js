@@ -1,7 +1,7 @@
 // BUX כספים service worker — offline support.
 // The whole app runs locally (data in LocalStorage), so once the shell is
 // cached it works fully offline.
-const CACHE = 'bux-finance-v3';
+const CACHE = 'bux-finance-v4';
 const SHELL = [
   './',
   './index.html',
